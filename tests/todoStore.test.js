@@ -16,11 +16,12 @@ function createMemoryStorage(initial = []) {
 
 test("adds and toggles todos", () => {
   const store = createTodoStore(createMemoryStorage());
-  const todos = store.add("Write project structure");
+  const todos = store.add("Write project structure", { listId: "work" });
 
   assert.equal(todos.length, 1);
   assert.equal(todos[0].title, "Write project structure");
   assert.equal(todos[0].completed, false);
+  assert.equal(todos[0].listId, "work");
 
   const toggled = store.toggle(todos[0].id);
   assert.equal(toggled[0].completed, true);
@@ -39,4 +40,20 @@ test("removes completed todos", () => {
   const store = createTodoStore(storage);
 
   assert.deepEqual(store.clearCompleted().map((todo) => todo.id), ["1"]);
+});
+
+test("updates task details", () => {
+  const store = createTodoStore(createMemoryStorage([
+    { id: "1", title: "Plan", completed: false },
+  ]));
+
+  const todos = store.update("1", {
+    important: true,
+    dueDate: "2026-12-28",
+    notes: "Review the project plan",
+  });
+
+  assert.equal(todos[0].important, true);
+  assert.equal(todos[0].dueDate, "2026-12-28");
+  assert.equal(todos[0].notes, "Review the project plan");
 });

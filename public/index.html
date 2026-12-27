@@ -3,31 +3,74 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#171717" />
-    <title>My Todo List</title>
+    <meta name="theme-color" content="#faf9f8" />
+    <title>To Do</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
-    <main class="todo-app">
-      <header>
-        <p class="eyebrow">Personal workspace</p>
-        <h1>Today</h1>
-      </header>
-
-      <form id="todo-form" class="todo-form" autocomplete="off">
-        <label class="sr-only" for="todo-input">Add a task</label>
-        <input id="todo-input" name="todo" placeholder="What needs doing?" maxlength="120" required />
-        <button type="submit" aria-label="Add task">+</button>
-      </form>
-
-      <section aria-live="polite">
-        <div class="list-heading">
-          <span id="todo-count">0 tasks</span>
-          <button id="clear-completed" class="text-button" type="button">Clear completed</button>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <div class="profile-row">
+          <button class="avatar" type="button" aria-label="Account">A</button>
+          <button class="profile-name" type="button">My workspace <span>⌄</span></button>
+          <button class="icon-button" type="button" aria-label="More account options">•••</button>
         </div>
-        <ul id="todo-list" class="todo-list"></ul>
-      </section>
-    </main>
+
+        <nav class="smart-nav" aria-label="Task views">
+          <button class="nav-item" type="button" data-view="my-day">
+            <span class="nav-icon sun">☀</span><span>My Day</span><span class="nav-count" data-count="my-day"></span>
+          </button>
+          <button class="nav-item" type="button" data-view="important">
+            <span class="nav-icon star">☆</span><span>Important</span><span class="nav-count" data-count="important"></span>
+          </button>
+          <button class="nav-item" type="button" data-view="planned">
+            <span class="nav-icon calendar">▦</span><span>Planned</span><span class="nav-count" data-count="planned"></span>
+          </button>
+          <button class="nav-item" type="button" data-view="tasks">
+            <span class="nav-icon house">⌂</span><span>Tasks</span><span class="nav-count" data-count="tasks"></span>
+          </button>
+        </nav>
+
+        <div class="sidebar-rule"></div>
+
+        <div class="custom-lists" id="custom-lists"></div>
+
+        <form class="new-list-form" id="new-list-form">
+          <button class="new-list-submit" type="submit" aria-label="Create new list">＋</button>
+          <label class="sr-only" for="new-list-input">New list name</label>
+          <input id="new-list-input" placeholder="New list" maxlength="40" />
+        </form>
+      </aside>
+
+      <main class="main-view">
+        <header class="list-header">
+          <div>
+            <h1 id="view-title">My Day</h1>
+            <p id="view-date"></p>
+          </div>
+          <div class="header-actions">
+            <button class="icon-button" type="button" aria-label="Sort tasks">↕</button>
+            <button class="icon-button" type="button" aria-label="More options">•••</button>
+          </div>
+        </header>
+
+        <section class="task-area">
+          <ul id="todo-list" class="todo-list" aria-live="polite"></ul>
+
+          <form id="todo-form" class="add-task" autocomplete="off">
+            <span class="add-plus">＋</span>
+            <label class="sr-only" for="todo-input">Add a task</label>
+            <input id="todo-input" name="todo" placeholder="Add a task" maxlength="120" required />
+            <button type="submit">Add</button>
+          </form>
+        </section>
+      </main>
+
+      <aside class="detail-pane" id="detail-pane" aria-label="Task details" hidden>
+        <button class="detail-close" id="detail-close" type="button" aria-label="Close task details">×</button>
+        <div id="detail-content"></div>
+      </aside>
+    </div>
 
     <script type="module" src="/src/app.js"></script>
   </body>

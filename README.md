@@ -1,6 +1,8 @@
 # My Personal Todo List
 
-A lightweight browser-based todo app built with vanilla HTML, CSS, and JavaScript.
+A Microsoft To Do-inspired browser app built with vanilla HTML, CSS, and JavaScript.
+It includes smart views, custom lists, My Day, importance flags, due dates, task notes,
+and local browser persistence.
 
 ## Getting started
 
