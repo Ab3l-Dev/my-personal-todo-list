@@ -2,58 +2,92 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createTodoStore } from "../src/todoStore.js";
 
-function createMemoryStorage(initial = []) {
-  const values = new Map([["my-personal-todo-list", JSON.stringify(initial)]]);
+function createApi(responses = {}) {
+  const calls = [];
   return {
-    getItem(key) {
-      return values.get(key) ?? null;
-    },
-    setItem(key, value) {
-      values.set(key, value);
+    calls,
+    async request(path, options) {
+      calls.push({ path, options });
+      const result = responses[path];
+      return typeof result === "function" ? result(options) : result;
     },
   };
 }
 
-test("adds and toggles todos", () => {
-  const store = createTodoStore(createMemoryStorage());
-  const todos = store.add("Write project structure", { listId: "work" });
-
-  assert.equal(todos.length, 1);
-  assert.equal(todos[0].title, "Write project structure");
-  assert.equal(todos[0].completed, false);
-  assert.equal(todos[0].listId, "work");
-
-  const toggled = store.toggle(todos[0].id);
-  assert.equal(toggled[0].completed, true);
-});
-
-test("does not add blank titles", () => {
-  const store = createTodoStore(createMemoryStorage());
-  assert.deepEqual(store.add("   "), []);
-});
-
-test("removes completed todos", () => {
-  const storage = createMemoryStorage([
-    { id: "1", title: "Active", completed: false },
-    { id: "2", title: "Done", completed: true },
-  ]);
-  const store = createTodoStore(storage);
-
-  assert.deepEqual(store.clearCompleted().map((todo) => todo.id), ["1"]);
-});
-
-test("updates task details", () => {
-  const store = createTodoStore(createMemoryStorage([
-    { id: "1", title: "Plan", completed: false },
-  ]));
-
-  const todos = store.update("1", {
-    important: true,
-    dueDate: "2026-12-28",
-    notes: "Review the project plan",
+test("maps database task fields into the app model", async () => {
+  const api = createApi({
+    "/api/tasks": [{
+      id: "task-1",
+      title: "Plan the week",
+      completed: false,
+      important: true,
+      list_id: "list-1",
+      my_day: true,
+      due_date: "2026-12-28",
+      notes: "Review priorities",
+    }],
   });
+  const store = createTodoStore(api);
 
-  assert.equal(todos[0].important, true);
-  assert.equal(todos[0].dueDate, "2026-12-28");
-  assert.equal(todos[0].notes, "Review the project plan");
+  assert.deepEqual(await store.getTodos(), [{
+    id: "task-1",
+    title: "Plan the week",
+    completed: false,
+    important: true,
+    listId: "list-1",
+    myDay: true,
+    dueDate: "2026-12-28",
+    notes: "Review priorities",
+  }]);
+});
+
+test("writes new tasks through the API using database-safe field names", async () => {
+  const api = createApi({
+    "/api/tasks": (options) => ({
+      id: "task-2",
+      title: options.body.title,
+      list_id: options.body.listId,
+      completed: false,
+      important: options.body.important,
+      my_day: options.body.myDay,
+      due_date: options.body.dueDate,
+      notes: options.body.notes,
+    }),
+  });
+  const store = createTodoStore(api);
+
+  await store.add("Prepare demo", { listId: "list-1", myDay: true });
+
+  assert.deepEqual(api.calls[0], {
+    path: "/api/tasks",
+    options: {
+      method: "POST",
+      body: {
+        title: "Prepare demo",
+        listId: "list-1",
+        important: false,
+        myDay: true,
+        dueDate: "",
+        notes: "",
+      },
+    },
+  });
+});
+
+test("adds and maps task lists through the API", async () => {
+  const api = createApi({
+    "/api/lists": { id: "list-3", name: "Personal", color: "#0078d4", is_default: false },
+  });
+  const store = createTodoStore(api);
+
+  assert.deepEqual(await store.addList("Personal"), {
+    id: "list-3",
+    name: "Personal",
+    color: "#0078d4",
+    isDefault: false,
+  });
+  assert.deepEqual(api.calls[0], {
+    path: "/api/lists",
+    options: { method: "POST", body: { name: "Personal" } },
+  });
 });

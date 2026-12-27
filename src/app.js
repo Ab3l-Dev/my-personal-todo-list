@@ -1,6 +1,7 @@
-import { createTodoStore, DEFAULT_LIST_ID } from "./todoStore.js";
+import { api } from "./api.js";
+import { createTodoStore } from "./todoStore.js";
 
-const store = createTodoStore();
+const store = createTodoStore(api);
 const viewTitles = {
   "my-day": "My Day",
   important: "Important",
@@ -11,37 +12,21 @@ const viewTitles = {
 const state = {
   view: "my-day",
   selectedTaskId: null,
-  lists: loadLists(),
+  lists: [],
+  todos: [],
+  authMode: "login",
 };
 
-function loadLists() {
-  try {
-    const lists = JSON.parse(localStorage.getItem("todo-custom-lists"));
-    return Array.isArray(lists) ? lists : [{ id: "tasks", name: "Tasks", color: "#8764b8" }];
-  } catch {
-    return [{ id: "tasks", name: "Tasks", color: "#8764b8" }];
-  }
-}
-
-function saveLists() {
-  localStorage.setItem("todo-custom-lists", JSON.stringify(state.lists));
-}
-
-function todayKey() {
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60000;
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+function defaultList() {
+  return state.lists.find((list) => list.isDefault);
 }
 
 function currentTodos() {
-  const todos = store.getTodos();
-  if (viewTitles[state.view]) {
-    if (state.view === "my-day") return todos.filter((todo) => todo.myDay);
-    if (state.view === "important") return todos.filter((todo) => todo.important);
-    if (state.view === "planned") return todos.filter((todo) => todo.dueDate);
-    return todos.filter((todo) => todo.listId === DEFAULT_LIST_ID);
-  }
-  return todos.filter((todo) => todo.listId === state.view);
+  if (state.view === "my-day") return state.todos.filter((todo) => todo.myDay);
+  if (state.view === "important") return state.todos.filter((todo) => todo.important);
+  if (state.view === "planned") return state.todos.filter((todo) => todo.dueDate);
+  const listId = state.view === "tasks" ? defaultList()?.id : state.view;
+  return state.todos.filter((todo) => todo.listId === listId);
 }
 
 function listName(view) {
@@ -52,16 +37,34 @@ function listName(view) {
 function escapeHtml(value) {
   const element = document.createElement("span");
   element.textContent = value;
-  return element.innerHTML;
+  return element.innerHTML.replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+function showAppMessage(message = "") {
+  const element = document.querySelector("#app-message");
+  element.textContent = message;
+  element.hidden = !message;
+}
+
+function showAuth(message = "") {
+  document.querySelector("#auth-gate").hidden = false;
+  document.querySelector("#auth-message").textContent = message;
+  document.querySelector("#sign-out").hidden = true;
+}
+
+function hideAuth() {
+  document.querySelector("#auth-gate").hidden = true;
+  document.querySelector("#auth-message").textContent = "";
+  document.querySelector("#sign-out").hidden = false;
 }
 
 function renderSidebarCounts() {
-  const todos = store.getTodos();
+  const todos = state.todos;
   const counts = {
     "my-day": todos.filter((todo) => todo.myDay && !todo.completed).length,
     important: todos.filter((todo) => todo.important && !todo.completed).length,
     planned: todos.filter((todo) => todo.dueDate && !todo.completed).length,
-    tasks: todos.filter((todo) => todo.listId === DEFAULT_LIST_ID && !todo.completed).length,
+    tasks: todos.filter((todo) => todo.listId === defaultList()?.id && !todo.completed).length,
   };
 
   document.querySelectorAll("[data-count]").forEach((element) => {
@@ -73,55 +76,52 @@ function renderSidebarCounts() {
 function renderCustomLists() {
   const container = document.querySelector("#custom-lists");
   container.replaceChildren();
-  const todos = store.getTodos();
+  const todos = state.todos;
 
-  state.lists
-    .filter((list) => list.id !== DEFAULT_LIST_ID)
-    .forEach((list) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = `nav-item custom-list${state.view === list.id ? " active" : ""}`;
-      button.dataset.view = list.id;
-      button.innerHTML = `
-        <span class="nav-icon list-icon" style="color:${list.color}">☰</span>
-        <span>${escapeHtml(list.name)}</span>
-        <span class="nav-count">${todos.filter((todo) => todo.listId === list.id && !todo.completed).length || ""}</span>
-      `;
-      button.addEventListener("click", () => {
-        state.view = list.id;
-        state.selectedTaskId = null;
-        render();
-      });
-      container.append(button);
+  state.lists.filter((list) => !list.isDefault).forEach((list) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `nav-item custom-list${state.view === list.id ? " active" : ""}`;
+    button.dataset.view = list.id;
+    button.innerHTML = `
+      <span class="nav-icon list-icon">☰</span>
+      <span>${escapeHtml(list.name)}</span>
+      <span class="nav-count">${todos.filter((todo) => todo.listId === list.id && !todo.completed).length || ""}</span>
+    `;
+    button.addEventListener("click", () => {
+      state.view = list.id;
+      state.selectedTaskId = null;
+      refreshView();
     });
+    container.append(button);
+  });
 }
 
 function renderTaskRow(todo) {
   const item = document.createElement("li");
   item.className = `todo-item${todo.completed ? " completed" : ""}${state.selectedTaskId === todo.id ? " selected" : ""}`;
   item.dataset.taskId = todo.id;
+  const showListName = ["my-day", "important", "planned"].includes(state.view);
 
   item.innerHTML = `
     <button class="task-checkbox${todo.completed ? " checked" : ""}" type="button" aria-label="${todo.completed ? "Mark active" : "Mark complete"}"></button>
     <button class="task-content" type="button">
       <span class="task-title">${escapeHtml(todo.title)}</span>
-      ${todo.listId && !viewTitles[state.view] ? "" : `<span class="task-list-name">${escapeHtml(listName(todo.listId))}</span>`}
+      ${showListName ? `<span class="task-list-name">${escapeHtml(listName(todo.listId))}</span>` : ""}
       ${todo.dueDate ? `<span class="task-meta">◷ ${escapeHtml(todo.dueDate)}</span>` : ""}
     </button>
     <button class="task-star${todo.important ? " active" : ""}" type="button" aria-label="${todo.important ? "Remove importance" : "Mark important"}">${todo.important ? "★" : "☆"}</button>
   `;
 
   item.querySelector(".task-checkbox").addEventListener("click", () => {
-    store.toggle(todo.id);
-    render();
+    perform(() => store.toggle(todo.id, !todo.completed));
   });
   item.querySelector(".task-content").addEventListener("click", () => {
     state.selectedTaskId = todo.id;
     render();
   });
   item.querySelector(".task-star").addEventListener("click", () => {
-    store.update(todo.id, { important: !todo.important });
-    render();
+    perform(() => store.update(todo.id, { important: !todo.important }));
   });
   return item;
 }
@@ -130,15 +130,11 @@ function renderCompleted(todos) {
   const completed = todos.filter((todo) => todo.completed);
   if (!completed.length) return;
 
-  const heading = document.createElement("button");
-  heading.type = "button";
+  const heading = document.createElement("li");
   heading.className = "completed-heading";
-  heading.innerHTML = `<span>⌄</span> Completed <span class="completed-count">${completed.length}</span>`;
+  heading.innerHTML = `<span>✓</span> Completed <span class="completed-count">${completed.length}</span>`;
   document.querySelector("#todo-list").append(heading);
-
-  completed.forEach((todo) => {
-    document.querySelector("#todo-list").append(renderTaskRow(todo));
-  });
+  completed.forEach((todo) => document.querySelector("#todo-list").append(renderTaskRow(todo)));
 }
 
 function render() {
@@ -156,9 +152,7 @@ function render() {
   const list = document.querySelector("#todo-list");
   list.replaceChildren();
   const todos = currentTodos();
-  const active = todos.filter((todo) => !todo.completed);
-
-  active.forEach((todo) => list.append(renderTaskRow(todo)));
+  todos.filter((todo) => !todo.completed).forEach((todo) => list.append(renderTaskRow(todo)));
   renderCompleted(todos);
   renderSidebarCounts();
   renderCustomLists();
@@ -167,7 +161,7 @@ function render() {
 
 function renderDetails() {
   const pane = document.querySelector("#detail-pane");
-  const todo = store.getTodos().find((item) => item.id === state.selectedTaskId);
+  const todo = state.todos.find((item) => item.id === state.selectedTaskId);
   pane.hidden = !todo;
   document.querySelector(".main-view").classList.toggle("with-detail", Boolean(todo));
   if (!todo) return;
@@ -198,57 +192,89 @@ function renderDetails() {
   `;
 
   content.querySelector("#detail-checkbox").addEventListener("click", () => {
-    store.toggle(todo.id);
-    render();
+    perform(() => store.toggle(todo.id, !todo.completed));
   });
   content.querySelector("#detail-star").addEventListener("click", () => {
-    store.update(todo.id, { important: !todo.important });
-    render();
+    perform(() => store.update(todo.id, { important: !todo.important }));
   });
   content.querySelector("#detail-title").addEventListener("change", (event) => {
-    store.update(todo.id, { title: event.target.value.trim() || todo.title });
-    render();
+    const title = event.target.value.trim();
+    if (title) perform(() => store.update(todo.id, { title }));
   });
   content.querySelector("#detail-due").addEventListener("change", (event) => {
-    store.update(todo.id, { dueDate: event.target.value });
-    render();
+    perform(() => store.update(todo.id, { dueDate: event.target.value }));
   });
   content.querySelector("#detail-my-day").addEventListener("click", () => {
-    store.update(todo.id, { myDay: !todo.myDay });
-    render();
+    perform(() => store.update(todo.id, { myDay: !todo.myDay }));
   });
   content.querySelector("#detail-notes").addEventListener("change", (event) => {
-    store.update(todo.id, { notes: event.target.value });
+    perform(() => store.update(todo.id, { notes: event.target.value }));
   });
   content.querySelector("#detail-delete").addEventListener("click", () => {
-    store.remove(todo.id);
-    state.selectedTaskId = null;
-    render();
+    perform(async () => {
+      await store.remove(todo.id);
+      state.selectedTaskId = null;
+    });
   });
 }
 
-document.querySelector("#todo-form").addEventListener("submit", (event) => {
+async function refreshView() {
+  try {
+    const [lists, todos] = await Promise.all([store.getLists(), store.getTodos()]);
+    state.lists = lists;
+    state.todos = todos;
+    render();
+    showAppMessage();
+  } catch (error) {
+    if (error.status === 401) showAuth(error.message);
+    else showAppMessage(error.message);
+  }
+}
+
+async function perform(action) {
+  showAppMessage();
+  try {
+    await action();
+    await refreshView();
+  } catch (error) {
+    if (error.status === 401) showAuth(error.message);
+    else showAppMessage(error.message);
+  }
+}
+
+document.querySelector("#todo-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = document.querySelector("#todo-input");
-  const options = { listId: viewTitles[state.view] ? DEFAULT_LIST_ID : state.view };
+  const smartView = ["my-day", "important", "planned"].includes(state.view);
+  const targetList = state.view === "tasks" || smartView ? defaultList()?.id : state.view;
+  if (!targetList) {
+    showAppMessage("Your default Tasks list is not available yet.");
+    return;
+  }
+  const options = { listId: targetList };
   if (state.view === "my-day") options.myDay = true;
+  if (state.view === "important") options.important = true;
   if (state.view === "planned") options.dueDate = todayKey();
-  store.add(input.value, options);
+  await perform(() => store.add(input.value, options));
   input.value = "";
-  render();
+  input.focus();
 });
+
+function todayKey() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
 
 document.querySelector("#new-list-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const input = document.querySelector("#new-list-input");
   const name = input.value.trim();
   if (!name) return;
-  const id = `list-${crypto.randomUUID()}`;
-  state.lists.push({ id, name, color: "#0078d4" });
-  saveLists();
-  input.value = "";
-  state.view = id;
-  render();
+  perform(async () => {
+    const list = await store.addList(name);
+    state.view = list.id;
+    input.value = "";
+  });
 });
 
 document.querySelectorAll("[data-view]").forEach((button) => {
@@ -264,4 +290,81 @@ document.querySelector("#detail-close").addEventListener("click", () => {
   render();
 });
 
-render();
+document.querySelector("#auth-switch").addEventListener("click", () => {
+  state.authMode = state.authMode === "login" ? "signup" : "login";
+  updateAuthMode();
+});
+
+function updateAuthMode() {
+  const signup = state.authMode === "signup";
+  document.querySelector("#auth-title").textContent = signup ? "Create your account" : "Welcome back";
+  document.querySelector("#auth-description").textContent = signup
+    ? "Create an account to keep your tasks safely synced."
+    : "Sign in to access your synced tasks.";
+  document.querySelector("#auth-submit").textContent = signup ? "Create account" : "Sign in";
+  document.querySelector("#auth-switch").textContent = signup
+    ? "Already have an account? Sign in"
+    : "Create an account";
+  document.querySelector("#auth-password").autocomplete = signup ? "new-password" : "current-password";
+  document.querySelector("#auth-message").textContent = "";
+}
+
+document.querySelector("#auth-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const email = document.querySelector("#auth-email").value.trim();
+  const password = document.querySelector("#auth-password").value;
+  const message = document.querySelector("#auth-message");
+  const submit = document.querySelector("#auth-submit");
+  submit.disabled = true;
+  message.textContent = "Connecting securely…";
+  try {
+    const result = state.authMode === "signup"
+      ? await api.signUp(email, password)
+      : await api.signIn(email, password);
+    if (!api.hasSession) {
+      message.textContent = "Check your email to confirm your account, then sign in.";
+      return;
+    }
+    await api.getUser();
+    hideAuth();
+    await refreshView();
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+document.querySelector("#sign-out").addEventListener("click", async () => {
+  try {
+    await api.signOut();
+  } catch (error) {
+    showAppMessage(error.message);
+  }
+  state.todos = [];
+  state.lists = [];
+  state.selectedTaskId = null;
+  showAuth();
+});
+
+window.addEventListener("todo-auth-expired", () => {
+  showAuth("Your session has expired. Please sign in again.");
+});
+
+async function initialize() {
+  if (!api.hasSession) {
+    showAuth();
+    return;
+  }
+  try {
+    await api.getUser();
+    hideAuth();
+    await refreshView();
+  } catch (error) {
+    api.clearSession();
+    showAuth("Please sign in to continue.");
+  }
+}
+
+updateAuthMode();
+initialize();
